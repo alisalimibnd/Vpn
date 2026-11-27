@@ -3,293 +3,279 @@ package com.omidvpn.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.Socket
+import java.net.URI
+import java.net.URL
+import java.util.Base64
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { OmidVpnScreen() }
+        setContent { OmidVpnApp() }
     }
 }
 
 private val Navy = Color(0xFF071320)
-private val Panel = Color(0xFF101F30)
+private val Panel = Color(0xFF102235)
 private val Mint = Color(0xFF36E0B2)
 private val Muted = Color(0xFF91A6BA)
 
-@Composable
-fun OmidVpnScreen() {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = context.getSharedPreferences("omidvpn", 0)
-    var connected by remember { mutableStateOf(false) }
-    var selectedServer by remember { mutableStateOf("Amsterdam, Netherlands") }
-    var protocol by remember { mutableStateOf("Auto") }
-    var showServers by remember { mutableStateOf(false) }
-    var showSources by remember { mutableStateOf(false) }
-    var showProtocols by remember { mutableStateOf(false) }
-    var urlText by remember { mutableStateOf("") }
-    var labelText by remember { mutableStateOf("") }
-    var sources by remember {
-        mutableStateOf(prefs.getStringSet("custom_sources", emptySet())?.toList() ?: emptyList())
+private data class VpnNode(
+    val id: String,
+    val config: String,
+    val protocol: String,
+    val host: String,
+    val port: Int,
+    val ping: Long? = null
+)
+
+private val feedUrls = listOf(
+    "https://raw.githubusercontent.com/mahdibland/V2RayAggregator/master/sub/sub_merge.txt",
+    "https://raw.githubusercontent.com/peasoft/NoMoreWalls/master/list.txt",
+    "https://raw.githubusercontent.com/aiboboxx/v2rayfree/main/v2"
+)
+
+private fun decodeSubscription(input: String): String {
+    val clean = input.trim()
+    if (clean.isEmpty()) return clean
+    return try {
+        val decoded = Base64.getMimeDecoder().decode(clean)
+        String(decoded, Charsets.UTF_8).takeIf { it.contains("://") } ?: clean
+    } catch (_: Exception) { clean }
+}
+
+private fun parseNodes(raw: String): List<VpnNode> {
+    val decoded = decodeSubscription(raw)
+    val lines = decoded.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+    val out = mutableListOf<VpnNode>()
+    for (line in lines) {
+        val scheme = line.substringBefore("://", "").lowercase()
+        val protocol = when (scheme) {
+            "vless" -> "VLESS"
+            "vmess" -> "VMess"
+            "trojan" -> "Trojan"
+            "ss", "shadowsocks" -> "Shadowsocks"
+            "wireguard" -> "WireGuard"
+            "openvpn", "ovpn" -> "OpenVPN"
+            else -> continue
+        }
+        try {
+            val uri = URI(line)
+            val host = uri.host ?: continue
+            val port = if (uri.port in 1..65535) uri.port else when (protocol) {
+                "OpenVPN" -> 1194
+                "WireGuard" -> 51820
+                else -> 443
+            }
+            val id = (uri.rawFragment?.takeIf { it.isNotBlank() } ?: host).take(45)
+            out.add(VpnNode("${protocol}_${host}_$port", line, protocol, host, port))
+        } catch (_: Exception) {
+            // Invalid or unsupported lines are skipped, never presented as working servers.
+        }
     }
-    val publicSources = listOf(
-        "Au1rxx/free-vpn-subscriptions",
-        "shahin8920/Free-Configs",
-        "morpheusadam/v2ray-config",
-        "VPN Gate public list"
-    )
+    return out.distinctBy { it.id }
+}
+
+private suspend fun fetchNodes(): Pair<List<VpnNode>, List<String>> = withContext(Dispatchers.IO) {
+    val all = mutableListOf<VpnNode>()
+    val errors = mutableListOf<String>()
+    feedUrls.forEachIndexed { index, url ->
+        try {
+            val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 10000
+            connection.readTimeout = 15000
+            connection.setRequestProperty("User-Agent", "OmidVPN-Android")
+            connection.connect()
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            connection.disconnect()
+            val parsed = parseNodes(body)
+            if (parsed.isEmpty()) errors.add("منبع ${index + 1}: کانفیگ قابل‌شناسایی نداشت")
+            all.addAll(parsed)
+        } catch (e: Exception) {
+            errors.add("منبع ${index + 1}: دریافت ناموفق")
+        }
+    }
+    Pair(all.distinctBy { it.id }, errors)
+}
+
+private suspend fun measurePing(node: VpnNode): VpnNode = withContext(Dispatchers.IO) {
+    val start = System.nanoTime()
+    try {
+        Socket().use { socket -> socket.connect(java.net.InetSocketAddress(node.host, node.port), 3500) }
+        node.copy(ping = (System.nanoTime() - start) / 1_000_000)
+    } catch (_: Exception) { node.copy(ping = null) }
+}
+
+@Composable
+fun OmidVpnApp() {
+    val scope = rememberCoroutineScope()
+    var nodes by remember { mutableStateOf(emptyList<VpnNode>()) }
+    var filter by remember { mutableStateOf("همه") }
+    var location by remember { mutableStateOf("همه کشورها") }
+    var loading by remember { mutableStateOf(false) }
+    var measuring by remember { mutableStateOf(false) }
+    var sortByPing by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var locationOpen by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("برای دریافت سرورها، دکمه بروزرسانی را بزنید") }
+    var sourceErrors by remember { mutableStateOf(emptyList<String>()) }
+
+    val types = listOf("همه", "VLESS", "VMess", "Trojan", "Shadowsocks", "OpenVPN", "WireGuard")
+    val visibleNodes = nodes.filter { filter == "همه" || it.protocol == filter }
+        .let { list -> if (sortByPing) list.sortedBy { it.ping ?: Long.MAX_VALUE } else list }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Navy, surface = Panel)) {
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFF081725), Navy, Color(0xFF050C14)))
+        Scaffold(containerColor = Navy, topBar = {
+            TopAppBar(
+                title = { Column { Text("OMID VPN", fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp); Text("سرورها و وضعیت اتصال", color = Muted, fontSize = 11.sp) } },
+                actions = {
+                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "تنظیمات", tint = Mint) }
+                    IconButton(onClick = {
+                        if (!loading) scope.launch {
+                            loading = true; status = "در حال دریافت کانفیگ‌ها..."
+                            val result = fetchNodes()
+                            nodes = result.first; sourceErrors = result.second
+                            status = "تعداد ${nodes.size} کانفیگ دریافت شد"
+                            loading = false
+                        }
+                    }) { Icon(Icons.Default.Refresh, "بروزرسانی سرورها", tint = Mint) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy, titleContentColor = Color.White)
             )
-        ) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("OMID VPN", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
-                        Text("Secure connection • Made simple", color = Muted, fontSize = 11.sp)
-                    }
-                    IconButton(onClick = { showSources = true }) {
-                        Icon(imageVector = Icons.Default.Link, contentDescription = "Sources", tint = Mint)
-                    }
-                }
-                Spacer(Modifier.height(26.dp))
-                Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-                    MapDots(Modifier.fillMaxSize())
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            if (connected) "CONNECTED (DEMO)" else "READY TO CONNECT",
-                            color = if (connected) Mint else Color.White,
-                            fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp
-                        )
-                        Spacer(Modifier.height(18.dp))
-                        Box(
-                            Modifier.size(194.dp).border(1.dp, Mint.copy(alpha = .22f), CircleShape)
-                                .padding(13.dp).border(1.dp, Mint.copy(alpha = .10f), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                Modifier.size(150.dp).clip(CircleShape)
-                                    .background(Brush.radialGradient(listOf(Color(0xFF1D4051), Color(0xFF102638), Color(0xFF0A1725))))
-                                    .border(2.dp, Mint.copy(alpha = .85f), CircleShape)
-                                    .clickable { connected = !connected },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(imageVector = Icons.Default.PowerSettingsNew, contentDescription = "Connect", tint = Mint, modifier = Modifier.size(48.dp))
-                                    Spacer(Modifier.height(5.dp))
-                                    Text(if (connected) "DISCONNECT" else "CONNECT", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Public, null, tint = Mint)
+                            Spacer(Modifier.width(8.dp))
+                            Text(location, color = Color.White, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { locationOpen = true }) { Text("انتخاب لوکیشن") }
+                        }
+                        Text(status, color = Muted, fontSize = 12.sp)
+                        if (sourceErrors.isNotEmpty()) Text(sourceErrors.joinToString(" • "), color = Color(0xFFFFB86B), fontSize = 10.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = {
+                                if (!loading) scope.launch {
+                                    loading = true; status = "در حال دریافت سرورها..."
+                                    val result = fetchNodes()
+                                    nodes = result.first; sourceErrors = result.second
+                                    status = "دریافت ${nodes.size} کانفیگ از منابع عمومی تمام شد"
+                                    loading = false
                                 }
+                            }, enabled = !loading, modifier = Modifier.weight(1f)) {
+                                if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.CloudDownload, null)
+                                Spacer(Modifier.width(6.dp)); Text("گرفتن سرور جدید")
+                            }
+                            OutlinedButton(onClick = {
+                                if (!measuring && nodes.isNotEmpty()) scope.launch {
+                                    measuring = true; status = "در حال سنجش تأخیر TCP سرورها..."
+                                    nodes = nodes.map { measurePing(it) }
+                                    sortByPing = true
+                                    status = "سنجش تمام شد؛ پینگ TCP نمایش داده شده است"
+                                    measuring = false
+                                }
+                            }, enabled = nodes.isNotEmpty() && !measuring, modifier = Modifier.weight(1f)) {
+                                if (measuring) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Speed, null)
+                                Spacer(Modifier.width(5.dp)); Text("تست پینگ")
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Panel.copy(alpha = .95f)),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth().clickable { showServers = true }
-                ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("🌐", fontSize = 32.sp)
-                        Spacer(Modifier.width(13.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("SELECTED LOCATION", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
-                            Text(selectedServer, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            Text("Free server source", color = Mint, fontSize = 11.sp)
-                        }
-                        Icon(imageVector = Icons.Default.ChevronRight, contentDescription = "Open", tint = Muted)
+                Spacer(Modifier.height(12.dp))
+                Text("نوع سرور", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("همه", "VLESS", "VMess", "Trojan").forEach { type ->
+                        FilterChip(selected = filter == type, onClick = { filter = type }, label = { Text(type, fontSize = 11.sp) })
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InfoCard("PROTOCOL", protocol, Icons.Default.Shield, Modifier.weight(1f)) { showProtocols = true }
-                    InfoCard("LATENCY", "-- ms", Icons.Default.Speed, Modifier.weight(1f)) { showServers = true }
-                }
-                Spacer(Modifier.height(12.dp))
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Panel),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth().clickable { showSources = true }
-                ) {
-                    Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Default.CloudDownload, contentDescription = "Sources", tint = Mint)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Server sources", color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("${publicSources.size} public sources • ${sources.size} custom links", color = Muted, fontSize = 11.sp)
-                        }
-                        Icon(imageVector = Icons.Default.Add, contentDescription = "Add source", tint = Mint)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Shadowsocks", "OpenVPN", "WireGuard").forEach { type ->
+                        FilterChip(selected = filter == type, onClick = { filter = type }, label = { Text(type, fontSize = 11.sp) })
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                Text("Preview app — no active VPN tunnel yet", color = Muted, fontSize = 10.sp, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    BottomItem("Home", Icons.Default.Home, Mint)
-                    BottomItem("Locations", Icons.Default.Public, Muted)
-                    BottomItem("Settings", Icons.Default.Settings, Muted)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("${visibleNodes.size} سرور", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { sortByPing = !sortByPing; if (sortByPing && nodes.any { it.ping == null }) status = "ابتدا تست پینگ را اجرا کن" }) {
+                        Icon(Icons.Default.Sort, null); Text(if (sortByPing) "ترتیب عادی" else "مرتب‌سازی بر اساس پینگ")
+                    }
                 }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            if (showServers) {
-                AlertDialog(
-                    onDismissRequest = { showServers = false },
-                    title = { Text("Choose location") },
-                    text = {
-                        Column {
-                            listOf("Amsterdam, Netherlands", "Frankfurt, Germany", "Istanbul, Türkiye", "Custom link").forEach { server ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable {
-                                        selectedServer = server
-                                        showServers = false
-                                    }.padding(vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(server, Modifier.weight(1f))
-                                    if (selectedServer == server) {
-                                        Icon(imageVector = Icons.Default.Check, contentDescription = "Selected", tint = Mint)
+                if (nodes.isEmpty() && !loading) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        Text("هنوز سروری دریافت نشده است. اتصال اینترنت را بررسی و بروزرسانی را انتخاب کن.", color = Muted)
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
+                        items(visibleNodes, key = { it.id }) { node ->
+                            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(node.protocol, color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(node.host, color = Color.White, fontSize = 13.sp)
+                                        Text("Port ${node.port}", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(node.ping?.let { "${it} ms" } ?: "تست نشده", color = if (node.ping == null) Muted else Mint, fontWeight = FontWeight.Bold)
+                                        Text(if (node.ping == null) "TCP latency" else if (node.ping > 900) "کند" else "اندازه‌گیری شد", color = Muted, fontSize = 9.sp)
                                     }
                                 }
                             }
                         }
-                    },
-                    confirmButton = { TextButton(onClick = { showServers = false }) { Text("Close") } }
-                )
-            }
-
-            if (showProtocols) {
-                AlertDialog(
-                    onDismissRequest = { showProtocols = false },
-                    title = { Text("Select protocol") },
-                    text = {
-                        Column {
-                            listOf("Auto", "WireGuard", "VLESS", "OpenVPN").forEach { item ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(selected = protocol == item, onClick = { protocol = item })
-                                    Text(item)
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { showProtocols = false }) { Text("Done") } }
-                )
-            }
-
-            if (showSources) {
-                AlertDialog(
-                    onDismissRequest = { showSources = false },
-                    title = { Text("Manage server sources") },
-                    text = {
-                        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-                            Text("Public GitHub sources", fontWeight = FontWeight.Bold)
-                            publicSources.forEach { source ->
-                                Text("• $source", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(vertical = 3.dp))
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Text("Add your own subscription or config link", fontWeight = FontWeight.Bold)
-                            OutlinedTextField(value = labelText, onValueChange = { labelText = it }, label = { Text("Label (optional)") }, singleLine = true)
-                            OutlinedTextField(value = urlText, onValueChange = { urlText = it }, label = { Text("URL or config text") }, placeholder = { Text("https://… or paste config") }, minLines = 2)
-                            Button(
-                                onClick = {
-                                    if (urlText.trim().isNotEmpty()) {
-                                        sources = sources + ((labelText.trim().ifBlank { "My source" }) + "|" + urlText.trim())
-                                        prefs.edit().putStringSet("custom_sources", sources.toSet()).apply()
-                                        urlText = ""
-                                        labelText = ""
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Save source") }
-                            Spacer(Modifier.height(10.dp))
-                            Text("Saved links", fontWeight = FontWeight.Bold)
-                            if (sources.isEmpty()) Text("No custom links saved.", color = Muted)
-                            sources.forEach { item ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(item.substringBefore("|"), Modifier.weight(1f), fontSize = 13.sp)
-                                    IconButton(onClick = {
-                                        sources = sources - item
-                                        prefs.edit().putStringSet("custom_sources", sources.toSet()).apply()
-                                    }) {
-                                        Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF7373))
-                                    }
-                                }
-                            }
-                            Text("Saved on this phone. Importing/parsing configs and VPN tunnel are not implemented in this preview.", color = Muted, fontSize = 11.sp)
-                        }
-                    },
-                    confirmButton = { TextButton(onClick = { showSources = false }) { Text("Done") } }
-                )
+                    }
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Download, null, tint = Mint); Text("دانلود: --", color = Color.White, fontSize = 12.sp) }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Upload, null, tint = Mint); Text("آپلود: --", color = Color.White, fontSize = 12.sp) }
+                        Text("پس از اتصال VPN", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                    }
+                }
             }
         }
     }
-}
 
-@Composable
-private fun MapDots(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val rows = 16
-        val cols = 30
-        for (r in 0 until rows) for (c in 0 until cols) {
-            val x = size.width * (c + .5f) / cols
-            val y = size.height * (r + .5f) / rows
-            val nx = c.toFloat() / cols
-            val ny = r.toFloat() / rows
-            val land = ny > .22f && ny < .78f &&
-                ((nx < .34f && ny < .65f) || (nx > .43f && nx < .75f && ny > .25f && ny < .68f) || (nx > .78f && ny < .48f))
-            if (land) drawCircle(Mint.copy(alpha = .10f), radius = 2.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
-        }
-        drawCircle(Mint.copy(alpha = .10f), radius = size.minDimension * .42f, style = Stroke(width = 1.dp.toPx()))
-    }
-}
-
-@Composable
-private fun InfoCard(title: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    Card(modifier.clickable { onClick() }, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(imageVector = icon, contentDescription = title, tint = Mint, modifier = Modifier.size(23.dp))
-            Spacer(Modifier.width(10.dp))
-            Column {
-                Text(title, color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    if (locationOpen) AlertDialog(
+        onDismissRequest = { locationOpen = false },
+        title = { Text("انتخاب لوکیشن") },
+        text = { Column { listOf("همه کشورها", "هلند", "آلمان", "ترکیه").forEach { item ->
+            Row(Modifier.fillMaxWidth().clickable { location = item; locationOpen = false }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = location == item, onClick = { location = item; locationOpen = false }); Text(item)
             }
-        }
-    }
-}
+        } } },
+        confirmButton = { TextButton(onClick = { locationOpen = false }) { Text("بستن") } }
+    )
 
-@Composable
-private fun BottomItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(imageVector = icon, contentDescription = label, tint = color)
-        Text(label, color = color, fontSize = 10.sp)
-    }
+    if (settingsOpen) AlertDialog(
+        onDismissRequest = { settingsOpen = false },
+        title = { Text("تنظیمات OmidVPN") },
+        text = { Column {
+            Text("منابع عمومی: ${feedUrls.size}")
+            Text("تعداد کانفیگ‌های دریافت‌شده: ${nodes.size}")
+            Text("پینگ با اتصال TCP اندازه‌گیری می‌شود و معادل ICMP نیست.", color = Muted, fontSize = 12.sp)
+            Text("اتصال VPN و اندازه‌گیری ترافیک تا زمان اضافه شدن موتور تونل فعال نیست.", color = Muted, fontSize = 12.sp)
+        } },
+        confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("متوجه شدم") } }
+    )
 }
