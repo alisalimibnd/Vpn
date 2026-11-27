@@ -37,10 +37,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val Navy = Color(0xFF071320)
-private val Panel = Color(0xFF102235)
-private val Mint = Color(0xFF36E0B2)
-private val Muted = Color(0xFF91A6BA)
+private val Navy = Color(0xFF061A33)
+private val Panel = Color(0xFF102B49)
+private val Mint = Color(0xFF2697FF)
+private val Muted = Color(0xFF9BB6D2)
 
 private data class VpnNode(
     val id: String,
