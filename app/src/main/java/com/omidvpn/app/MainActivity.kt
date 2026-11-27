@@ -66,13 +66,27 @@ private fun decodeSubscription(input: String): String {
 
 private fun parseNodes(raw: String): List<VpnNode> {
     val decoded = decodeSubscription(raw)
-    val lines = decoded.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
     val out = mutableListOf<VpnNode>()
-    for (line in lines) {
+    // OpenVPN text profiles: collect "remote host port" directives.
+    Regex("(?im)^\\\\s*remote\\\\s+([^\\\\s]+)(?:\\\\s+(\\\\d+))?").findAll(decoded).forEach { match ->
+        val host = match.groupValues[1]
+        val port = match.groupValues[2].toIntOrNull() ?: 1194
+        out.add(VpnNode("OpenVPN_${host}_$port", decoded, "OpenVPN", host, port))
+    }
+    for (line in decoded.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }) {
         val scheme = line.substringBefore("://", "").lowercase()
+        if (scheme == "vmess") {
+            try {
+                val payload = line.substringAfter("://").substringBefore("#")
+                val json = String(Base64.getMimeDecoder().decode(payload), Charsets.UTF_8)
+                val host = Regex("\\\"add\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").find(json)?.groupValues?.get(1)
+                val port = Regex("\\\"port\\\"\\s*:\\s*\\\"?(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull() ?: 443
+                if (!host.isNullOrBlank()) out.add(VpnNode("VMess_${host}_$port", line, "VMess", host, port))
+            } catch (_: Exception) { }
+            continue
+        }
         val protocol = when (scheme) {
             "vless" -> "VLESS"
-            "vmess" -> "VMess"
             "trojan" -> "Trojan"
             "ss", "shadowsocks" -> "Shadowsocks"
             "wireguard" -> "WireGuard"
@@ -87,11 +101,8 @@ private fun parseNodes(raw: String): List<VpnNode> {
                 "WireGuard" -> 51820
                 else -> 443
             }
-            val id = (uri.rawFragment?.takeIf { it.isNotBlank() } ?: host).take(45)
             out.add(VpnNode("${protocol}_${host}_$port", line, protocol, host, port))
-        } catch (_: Exception) {
-            // Invalid or unsupported lines are skipped, never presented as working servers.
-        }
+        } catch (_: Exception) { }
     }
     return out.distinctBy { it.id }
 }
