@@ -126,6 +126,7 @@ private suspend fun measurePing(node: VpnNode): VpnNode = withContext(Dispatcher
     } catch (_: Exception) { node.copy(ping = null) }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OmidVpnApp() {
     val scope = rememberCoroutineScope()
@@ -141,7 +142,7 @@ fun OmidVpnApp() {
     var sourceErrors by remember { mutableStateOf(emptyList<String>()) }
 
     val types = listOf("همه", "VLESS", "VMess", "Trojan", "Shadowsocks", "OpenVPN", "WireGuard")
-    val visibleNodes = nodes.filter { filter == "همه" || it.protocol == filter }
+    val visibleNodes = nodes.filter { filter == "همه" || it.protocol == filter || (filter == "V2Ray" && (it.protocol == "VLESS" || it.protocol == "VMess")) }
         .let { list -> if (sortByPing) list.sortedBy { it.ping ?: Long.MAX_VALUE } else list }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Mint, background = Navy, surface = Panel)) {
@@ -207,7 +208,7 @@ fun OmidVpnApp() {
                 Text("نوع سرور", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("همه", "VLESS", "VMess", "Trojan").forEach { type ->
+                    listOf("همه", "V2Ray", "VLESS", "VMess", "Trojan").forEach { type ->
                         FilterChip(selected = filter == type, onClick = { filter = type }, label = { Text(type, fontSize = 11.sp) })
                     }
                 }
