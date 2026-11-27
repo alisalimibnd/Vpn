@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.omidvpn.app
 
 import android.os.Bundle
@@ -68,7 +70,7 @@ private fun parseNodes(raw: String): List<VpnNode> {
     val decoded = decodeSubscription(raw)
     val out = mutableListOf<VpnNode>()
     // OpenVPN text profiles: collect "remote host port" directives.
-    Regex("(?im)^\\\\s*remote\\\\s+([^\\\\s]+)(?:\\\\s+(\\\\d+))?").findAll(decoded).forEach { match ->
+    Regex("""(?im)^\s*remote\s+([^\s]+)(?:\s+(\d+))?""").findAll(decoded).forEach { match ->
         val host = match.groupValues[1]
         val port = match.groupValues[2].toIntOrNull() ?: 1194
         out.add(VpnNode("OpenVPN_${host}_$port", decoded, "OpenVPN", host, port))
