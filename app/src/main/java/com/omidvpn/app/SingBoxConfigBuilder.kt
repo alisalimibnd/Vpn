@@ -86,7 +86,7 @@ internal object SingBoxConfigBuilder {
         var port = uri?.port ?: -1
         var userInfo = uri?.userInfo
         if (userInfo.isNullOrBlank()) {
-            val decoded = runCatching { String(Base64.getDecoder().decode(raw), Charsets.UTF_8) }.getOrNull()
+            val decoded = runCatching { String(Base64.getDecoder().decode(raw), Charsets.UTF_8) }.recoverCatching { String(Base64.getUrlDecoder().decode(raw), Charsets.UTF_8) }.getOrNull()
             if (decoded != null && decoded.contains("@")) {
                 val credential = decoded.substringBefore("@")
                 val endpoint = decoded.substringAfter("@")
@@ -97,7 +97,7 @@ internal object SingBoxConfigBuilder {
             }
         }
         val credentials = userInfo?.let { info ->
-            val decoded = runCatching { String(Base64.getDecoder().decode(info), Charsets.UTF_8) }.getOrNull()
+            val decoded = runCatching { String(Base64.getDecoder().decode(info), Charsets.UTF_8) }.recoverCatching { String(Base64.getUrlDecoder().decode(info), Charsets.UTF_8) }.getOrNull()
             decoded?.takeIf { it.contains(":") } ?: info
         } ?: throw IllegalArgumentException("اطلاعات Shadowsocks موجود نیست")
         val method = credentials.substringBefore(":")
