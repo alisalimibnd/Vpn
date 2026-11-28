@@ -1,0 +1,88 @@
+package com.omidvpn.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
+import java.util.Base64
+
+/** Converts supported share links to sing-box JSON. Does not launch the VPN engine. */
+internal object SingBoxConfigBuilder {
+    fun fromShareLink(link: String): JSONObject {
+        val clean = link.trim()
+        val scheme = clean.substringBefore("://", "").lowercase()
+        val outbound = when (scheme) {
+            "vless" -> vless(clean)
+            "vmess" -> vmess(clean)
+            else -> throw IllegalArgumentException("فعلاً فقط لینک‌های VLESS و VMess در این مرحله پشتیبانی می‌شوند")
+        }
+        return JSONObject()
+            .put("log", JSONObject().put("level", "warn"))
+            .put("dns", JSONObject().put("servers", JSONArray().put(JSONObject().put("tag", "dns-remote").put("address", "1.1.1.1"))))
+            .put("inbounds", JSONArray().put(JSONObject()
+                .put("type", "tun").put("tag", "tun-in").put("interface_name", "omidvpn")
+                .put("address", JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
+                .put("mtu", 1400).put("auto_route", true).put("strict_route", true)))
+            .put("outbounds", JSONArray().put(outbound).put(JSONObject().put("type", "direct").put("tag", "direct")))
+            .put("route", JSONObject().put("auto_detect_interface", true).put("final", "proxy"))
+    }
+
+    private fun vless(link: String): JSONObject {
+        val uri = URI(link)
+        val id = uri.userInfo ?: throw IllegalArgumentException("UUID در لینک VLESS موجود نیست")
+        val q = query(uri.rawQuery)
+        val ob = JSONObject().put("type", "vless").put("tag", "proxy")
+            .put("server", uri.host ?: throw IllegalArgumentException("آدرس سرور نامعتبر"))
+            .put("server_port", uri.port.takeIf { it in 1..65535 } ?: 443)
+            .put("uuid", id).put("packet_encoding", "xudp")
+        val security = q["security"] ?: ""
+        if (security == "tls" || security == "reality") {
+            val tls = JSONObject().put("enabled", true).put("server_name", q["sni"] ?: q["serverName"] ?: uri.host)
+                .put("insecure", q["allowInsecure"] == "1" || q["allowInsecure"] == "true")
+            if (security == "reality") {
+                val reality = JSONObject().put("enabled", true)
+                q["pbk"]?.let { reality.put("public_key", it) }
+                q["sid"]?.let { reality.put("short_id", it) }
+                tls.put("reality", reality)
+            }
+            q["fp"]?.let { tls.put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
+            ob.put("tls", tls)
+        }
+        transport(ob, q)
+        return ob
+    }
+
+    private fun vmess(link: String): JSONObject {
+        val payload = link.substringAfter("://").substringBefore('#')
+        val decoded = runCatching { String(Base64.getMimeDecoder().decode(payload), Charsets.UTF_8) }.getOrElse { payload }
+        val data = JSONObject(decoded)
+        val host = data.optString("add").takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("VMess host نامعتبر")
+        val ob = JSONObject().put("type", "vmess").put("tag", "proxy").put("server", host).put("server_port", data.optInt("port", 443))
+            .put("uuid", data.optString("id")).put("security", data.optString("scy", "auto"))
+        if (data.optString("tls").equals("tls", true)) {
+            ob.put("tls", JSONObject().put("enabled", true).put("server_name", data.optString("sni", host)))
+        }
+        val q = mutableMapOf<String,String>()
+        q["type"] = data.optString("net", "tcp")
+        q["path"] = data.optString("path")
+        q["host"] = data.optString("host")
+        q["serviceName"] = data.optString("path")
+        transport(ob, q)
+        return ob
+    }
+
+    private fun transport(ob: JSONObject, q: Map<String,String>) {
+        when ((q["type"] ?: "tcp").lowercase()) {
+            "ws" -> ob.put("transport", JSONObject().put("type", "ws").put("path", q["path"] ?: "/")
+                .put("headers", JSONObject().put("Host", q["host"] ?: "")))
+            "grpc" -> ob.put("transport", JSONObject().put("type", "grpc").put("service_name", q["serviceName"] ?: q["path"] ?: ""))
+            "http", "h2" -> ob.put("transport", JSONObject().put("type", "http").put("host", JSONArray().put(q["host"] ?: "")).put("path", q["path"] ?: "/"))
+            "tcp" -> Unit
+            else -> throw IllegalArgumentException("Transport نامعتبر/پشتیبانی‌نشده")
+        }
+    }
+
+    private fun query(raw: String?): Map<String,String> = raw.orEmpty().split("&").mapNotNull { part ->
+        val key = part.substringBefore("=").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        key to java.net.URLDecoder.decode(part.substringAfter("=", ""), "UTF-8")
+    }.toMap()
+}
