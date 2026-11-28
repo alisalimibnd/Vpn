@@ -317,7 +317,9 @@ fun OmidVpnApp() {
         title = { Text("اتصال VPN") },
         text = { Text(selectedNode?.let { "سرور ${it.host}:${it.port} انتخاب شده است. تبدیل کانفیگ به sing-box برای این نوع سرور در دسترس است، اما سرویس اجراکننده موتور VPN هنوز به برنامه متصل نشده؛ بنابراین اتصال برقرار نمی‌شود." } ?: "ابتدا سرور انتخاب کنید.") },
         confirmButton = { TextButton(onClick = { connectNotice = false }) { Text("باشه") } }
-    )\n\n    if (settingsOpen) AlertDialog(
+    )
+
+    if (settingsOpen) AlertDialog(
         onDismissRequest = { settingsOpen = false },
         title = { Text("تنظیمات OmidVPN") },
         text = { Column {
