@@ -151,7 +151,6 @@ fun OmidVpnApp() {
     var vpnPermissionGranted by remember { mutableStateOf(VpnService.prepare(context) == null) }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vpnPermissionGranted = VpnService.prepare(context) == null
-        status = if (vpnPermissionGranted) "مجوز سیستم VPN صادر شد؛ موتور اتصال هنوز در حال تکمیل است" else "مجوز VPN صادر نشد"
     }
     var nodes by remember { mutableStateOf(emptyList<VpnNode>()) }
     var filter by remember { mutableStateOf("همه") }
