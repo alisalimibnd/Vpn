@@ -3,6 +3,9 @@ on:
   push:
     branches: [main, master, release/omidvpn-final]
   workflow_dispatch:
+concurrency:
+  group: omidvpn-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
