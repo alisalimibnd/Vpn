@@ -3,7 +3,10 @@
 package com.omidvpn.app
 
 import android.os.Bundle
+import android.net.VpnService
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -143,6 +147,12 @@ private suspend fun measurePing(node: VpnNode): VpnNode = withContext(Dispatcher
 @Composable
 fun OmidVpnApp() {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var vpnPermissionGranted by remember { mutableStateOf(VpnService.prepare(context) == null) }
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        vpnPermissionGranted = VpnService.prepare(context) == null
+        status = if (vpnPermissionGranted) "مجوز سیستم VPN صادر شد؛ موتور اتصال هنوز در حال تکمیل است" else "مجوز VPN صادر نشد"
+    }
     var nodes by remember { mutableStateOf(emptyList<VpnNode>()) }
     var filter by remember { mutableStateOf("همه") }
     var location by remember { mutableStateOf("همه کشورها") }
@@ -252,8 +262,8 @@ fun OmidVpnApp() {
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text("اتصال — موتور VPN در حال تکمیل") }
-                        Text("این نسخه فقط فهرست و تست TCP سرورها را دارد؛ تونل VPN هنوز فعال نیست.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Button(onClick = { if (!vpnPermissionGranted) { val intent = VpnService.prepare(context); if (intent != null) vpnPermissionLauncher.launch(intent) else vpnPermissionGranted = true } }, enabled = !vpnPermissionGranted, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text(if (vpnPermissionGranted) "مجوز VPN صادر شد" else "دریافت مجوز VPN") }
+                        Text(if (vpnPermissionGranted) "مجوز VPN سیستم دریافت شده؛ تونل و موتور اتصال هنوز فعال نیست." else "این مرحله فقط مجوز رسمی VPN اندروید را می‌گیرد؛ هنوز اتصال واقعی برقرار نمی‌کند.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Download, null, tint = Mint); Text("دانلود: --", color = Color.White, fontSize = 12.sp) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Upload, null, tint = Mint); Text("آپلود: --", color = Color.White, fontSize = 12.sp) }
