@@ -123,7 +123,7 @@ private suspend fun fetchNodes(): Pair<List<VpnNode>, List<String>> = withContex
             connection.disconnect()
             val parsed = parseNodes(body)
             if (parsed.isEmpty()) errors.add("منبع ${index + 1}: کانفیگ قابل‌شناسایی نداشت")
-            all.addAll(parsed)
+            all.addAll(parsed.take((20 - all.size).coerceAtLeast(0)))
         } catch (e: Exception) {
             errors.add("منبع ${index + 1}: دریافت ناموفق")
         }
@@ -151,6 +151,9 @@ fun OmidVpnApp() {
     var sortByPing by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
     var locationOpen by remember { mutableStateOf(false) }
+    var feedWarningOpen by remember { mutableStateOf(false) }
+    var manualConfigOpen by remember { mutableStateOf(false) }
+    var manualConfigText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("برای دریافت سرورها، دکمه بروزرسانی را بزنید") }
     var sourceErrors by remember { mutableStateOf(emptyList<String>()) }
 
@@ -164,15 +167,7 @@ fun OmidVpnApp() {
                 title = { Column { Text("OMID VPN", fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp); Text("سرورها و وضعیت اتصال", color = Muted, fontSize = 11.sp) } },
                 actions = {
                     IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Default.Settings, "تنظیمات", tint = Mint) }
-                    IconButton(onClick = {
-                        if (!loading) scope.launch {
-                            loading = true; status = "در حال دریافت کانفیگ‌ها..."
-                            val result = fetchNodes()
-                            nodes = result.first; sourceErrors = result.second
-                            status = "تعداد ${nodes.size} کانفیگ دریافت شد"
-                            loading = false
-                        }
-                    }) { Icon(Icons.Default.Refresh, "بروزرسانی سرورها", tint = Mint) }
+                    IconButton(onClick = { if (!loading) feedWarningOpen = true }) { Icon(Icons.Default.Refresh, "بروزرسانی سرورها", tint = Mint) }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy, titleContentColor = Color.White)
             )
@@ -190,15 +185,7 @@ fun OmidVpnApp() {
                         if (sourceErrors.isNotEmpty()) Text(sourceErrors.joinToString(" • "), color = Color(0xFFFFB86B), fontSize = 10.sp)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
-                                if (!loading) scope.launch {
-                                    loading = true; status = "در حال دریافت سرورها..."
-                                    val result = fetchNodes()
-                                    nodes = result.first; sourceErrors = result.second
-                                    status = "دریافت ${nodes.size} کانفیگ از منابع عمومی تمام شد"
-                                    loading = false
-                                }
-                            }, enabled = !loading, modifier = Modifier.weight(1f)) {
+                            Button(onClick = { if (!loading) feedWarningOpen = true }, enabled = !loading, modifier = Modifier.weight(1f)) {
                                 if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp) else Icon(Icons.Default.CloudDownload, null)
                                 Spacer(Modifier.width(6.dp)); Text("گرفتن سرور جدید")
                             }
@@ -231,7 +218,9 @@ fun OmidVpnApp() {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("${visibleNodes.size} سرور", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { manualConfigOpen = true }) { Icon(Icons.Default.Add, null); Text("افزودن کانفیگ") }
+                    Spacer(Modifier.weight(1f))
+                    Text("${visibleNodes.size} سرور", color = Color.White, fontWeight = FontWeight.Bold)
                     TextButton(onClick = { sortByPing = !sortByPing; if (sortByPing && nodes.any { it.ping == null }) status = "ابتدا تست پینگ را اجرا کن" }) {
                         Icon(Icons.Default.Sort, null); Text(if (sortByPing) "ترتیب عادی" else "مرتب‌سازی بر اساس پینگ")
                     }
@@ -269,6 +258,41 @@ fun OmidVpnApp() {
             }
         }
     }
+
+    if (feedWarningOpen) AlertDialog(
+        onDismissRequest = { feedWarningOpen = false },
+        title = { Text("هشدار امنیتی منابع عمومی") },
+        text = { Text("کانفیگ‌ها از منابع عمومی و ناشناس دریافت می‌شوند. امنیت سرورها تأیید نشده است؛ در صورت اتصال، ترافیک اینترنت شما از سرور ناشناس عبور خواهد کرد. فقط در صورت پذیرش ریسک ادامه دهید.") },
+        confirmButton = { TextButton(onClick = {
+            feedWarningOpen = false
+            if (!loading) scope.launch {
+                loading = true; status = "در حال دریافت کانفیگ‌ها..."
+                val result = fetchNodes()
+                nodes = result.first.take(20); sourceErrors = result.second
+                status = "تعداد ${nodes.size} کانفیگ دریافت شد (حداکثر ۲۰)"
+                loading = false
+            }
+        }) { Text("متوجه‌ام؛ ادامه") } },
+        dismissButton = { TextButton(onClick = { feedWarningOpen = false }) { Text("لغو") } }
+    )
+
+    if (manualConfigOpen) AlertDialog(
+        onDismissRequest = { manualConfigOpen = false },
+        title = { Text("افزودن کانفیگ دستی") },
+        text = { Column {
+            Text("لینک یا متن کانفیگ VLESS، VMess، Trojan، Shadowsocks یا OpenVPN را وارد کنید.")
+            OutlinedTextField(value = manualConfigText, onValueChange = { manualConfigText = it }, label = { Text("کانفیگ") }, minLines = 3, maxLines = 6)
+        } },
+        confirmButton = { TextButton(onClick = {
+            val parsed = parseNodes(manualConfigText)
+            if (parsed.isNotEmpty()) {
+                nodes = (nodes + parsed).distinctBy { it.id }.take(20)
+                status = "کانفیگ دستی اضافه شد"
+                manualConfigText = ""; manualConfigOpen = false
+            } else status = "کانفیگ واردشده قابل‌شناسایی نیست"
+        }) { Text("افزودن") } },
+        dismissButton = { TextButton(onClick = { manualConfigOpen = false }) { Text("لغو") } }
+    )
 
     if (locationOpen) AlertDialog(
         onDismissRequest = { locationOpen = false },
