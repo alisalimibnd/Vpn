@@ -156,7 +156,6 @@ fun OmidVpnApp() {
     var manualConfigText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("برای دریافت سرورها، دکمه بروزرسانی را بزنید") }
     var selectedNodeId by remember { mutableStateOf<String?>(null) }
-    var connectNotice by remember { mutableStateOf(false) }
     val selectedNode = nodes.firstOrNull { it.id == selectedNodeId }
     var sourceErrors by remember { mutableStateOf(emptyList<String>()) }
 
@@ -253,12 +252,12 @@ fun OmidVpnApp() {
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Button(onClick = { connectNotice = true }, enabled = selectedNode != null, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text("اتصال به سرور انتخاب‌شده") }
-                        Text("اتصال واقعی هنوز تکمیل نشده؛ اتصال جعلی نمایش داده نمی‌شود.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text("اتصال — موتور VPN در حال تکمیل") }
+                        Text("این نسخه فقط فهرست و تست TCP سرورها را دارد؛ تونل VPN هنوز فعال نیست.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Download, null, tint = Mint); Text("دانلود: --", color = Color.White, fontSize = 12.sp) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Upload, null, tint = Mint); Text("آپلود: --", color = Color.White, fontSize = 12.sp) }
-                        Text("موتور اتصال هنوز فعال نشده", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text("VPN Engine: not integrated", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
                         }
                     }
                 }
@@ -310,13 +309,6 @@ fun OmidVpnApp() {
             }
         } } },
         confirmButton = { TextButton(onClick = { locationOpen = false }) { Text("بستن") } }
-    )
-
-    if (connectNotice) AlertDialog(
-        onDismissRequest = { connectNotice = false },
-        title = { Text("اتصال VPN") },
-        text = { Text(selectedNode?.let { "سرور ${it.host}:${it.port} انتخاب شده است. تبدیل کانفیگ به sing-box برای این نوع سرور در دسترس است، اما سرویس اجراکننده موتور VPN هنوز به برنامه متصل نشده؛ بنابراین اتصال برقرار نمی‌شود." } ?: "ابتدا سرور انتخاب کنید.") },
-        confirmButton = { TextButton(onClick = { connectNotice = false }) { Text("باشه") } }
     )
 
     if (settingsOpen) AlertDialog(
