@@ -7,6 +7,7 @@ android { namespace = "com.omidvpn.app"; compileSdk = 35
  buildTypes { getByName("release") { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
 }
 dependencies {
+ implementation("com.github.singbox-android:libbox:1.14.4")
  implementation("androidx.core:core-ktx:1.15.0")
  implementation("androidx.activity:activity-compose:1.10.0")
  implementation(platform("androidx.compose:compose-bom:2025.01.00"))
