@@ -33,11 +33,15 @@ internal object SingBoxConfigBuilder {
         val ob = JSONObject().put("type", "vless").put("tag", "proxy")
             .put("server", uri.host ?: throw IllegalArgumentException("آدرس سرور نامعتبر"))
             .put("server_port", uri.port.takeIf { it in 1..65535 } ?: 443)
-            .put("uuid", id).put("packet_encoding", "xudp")
+            .put("uuid", java.net.URLDecoder.decode(id, "UTF-8"))
+            .put("packet_encoding", "xudp")
+        q["flow"]?.takeIf { it.isNotBlank() }?.let { ob.put("flow", it) }
+        q["encryption"]?.let { ob.put("encryption", it) }
         val security = q["security"] ?: ""
         if (security == "tls" || security == "reality") {
             val tls = JSONObject().put("enabled", true).put("server_name", q["sni"] ?: q["serverName"] ?: uri.host)
-                .put("insecure", q["allowInsecure"] == "1" || q["allowInsecure"] == "true")
+            if (q["allowInsecure"] == "1" || q["allowInsecure"] == "true") tls.put("insecure", true)
+            q["alpn"]?.let { tls.put("alpn", JSONArray(it.split(",").map(String::trim))) }
             if (security == "reality") {
                 val reality = JSONObject().put("enabled", true)
                 q["pbk"]?.let { reality.put("public_key", it) }
@@ -58,14 +62,17 @@ internal object SingBoxConfigBuilder {
         val host = data.optString("add").takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("VMess host نامعتبر")
         val ob = JSONObject().put("type", "vmess").put("tag", "proxy").put("server", host).put("server_port", data.optInt("port", 443))
             .put("uuid", data.optString("id")).put("security", data.optString("scy", "auto"))
-        if (data.optString("tls").equals("tls", true)) {
-            ob.put("tls", JSONObject().put("enabled", true).put("server_name", data.optString("sni", host)))
+        if (data.optString("tls").equals("tls", true) || data.optString("tls").equals("true", true)) {
+            val tls = JSONObject().put("enabled", true).put("server_name", data.optString("sni").takeIf { it.isNotBlank() } ?: host)
+            data.optString("fp").takeIf { it.isNotBlank() }?.let { tls.put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
+            ob.put("tls", tls)
         }
         val q = mutableMapOf<String,String>()
         q["type"] = data.optString("net", "tcp")
         q["path"] = data.optString("path")
         q["host"] = data.optString("host")
-        q["serviceName"] = data.optString("path")
+        q["serviceName"] = data.optString("path").substringBefore("?")
+        data.optString("host").takeIf { it.isNotBlank() }?.let { q["host"] = it }
         transport(ob, q)
         return ob
     }
