@@ -235,7 +235,7 @@ fun OmidVpnApp() {
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
                         items(visibleNodes, key = { it.id }) { node ->
-                            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) Color(0xFF17466F) else Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(node.protocol + if (selectedNodeId == node.id) "  ✓ انتخاب‌شده" else "", color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
