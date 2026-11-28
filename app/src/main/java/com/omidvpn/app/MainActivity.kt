@@ -155,6 +155,9 @@ fun OmidVpnApp() {
     var manualConfigOpen by remember { mutableStateOf(false) }
     var manualConfigText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("برای دریافت سرورها، دکمه بروزرسانی را بزنید") }
+    var selectedNodeId by remember { mutableStateOf<String?>(null) }
+    var connectNotice by remember { mutableStateOf(false) }
+    val selectedNode = nodes.firstOrNull { it.id == selectedNodeId }
     var sourceErrors by remember { mutableStateOf(emptyList<String>()) }
 
     val types = listOf("همه", "VLESS", "VMess", "Trojan", "Shadowsocks", "OpenVPN", "WireGuard")
@@ -235,7 +238,7 @@ fun OmidVpnApp() {
                             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(node.protocol, color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(node.protocol + if (selectedNodeId == node.id) "  ✓ انتخاب‌شده" else "", color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Text(node.host, color = Color.White, fontSize = 13.sp)
                                         Text("Port ${node.port}", color = Muted, fontSize = 10.sp)
                                     }
@@ -305,7 +308,7 @@ fun OmidVpnApp() {
         confirmButton = { TextButton(onClick = { locationOpen = false }) { Text("بستن") } }
     )
 
-    if (settingsOpen) AlertDialog(
+    if (connectNotice) AlertDialog(\n        onDismissRequest = { connectNotice = false },\n        title = { Text("اتصال VPN") },\n        text = { Text(selectedNode?.let { "سرور ${it.host}:${it.port} انتخاب شده است. تبدیل کانفیگ به sing-box برای این نوع سرور در دسترس است، اما سرویس اجراکننده موتور VPN هنوز به برنامه متصل نشده؛ بنابراین اتصال برقرار نمی‌شود." } ?: "ابتدا سرور انتخاب کنید.") },\n        confirmButton = { TextButton(onClick = { connectNotice = false }) { Text("باشه") } }\n    )\n\n    if (settingsOpen) AlertDialog(
         onDismissRequest = { settingsOpen = false },
         title = { Text("تنظیمات OmidVPN") },
         text = { Column {
