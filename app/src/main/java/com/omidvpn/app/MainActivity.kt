@@ -4,6 +4,10 @@ package com.omidvpn.app
 
 import android.os.Bundle
 import android.net.VpnService
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -149,6 +153,20 @@ fun OmidVpnApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var vpnPermissionGranted by remember { mutableStateOf(VpnService.prepare(context) == null) }
+    var engineConnected by remember { mutableStateOf(false) }
+    var engineMessage by remember { mutableStateOf("VPN engine disconnected") }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: Intent?) {
+                if (intent?.action == OmidVpnService.ACTION_STATUS) {
+                    engineConnected = intent.getBooleanExtra(OmidVpnService.EXTRA_CONNECTED, false)
+                    engineMessage = intent.getStringExtra(OmidVpnService.EXTRA_MESSAGE) ?: ""
+                }
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(OmidVpnService.ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         vpnPermissionGranted = VpnService.prepare(context) == null
     }
@@ -261,12 +279,37 @@ fun OmidVpnApp() {
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     Column(Modifier.padding(12.dp)) {
-                        Button(onClick = { if (!vpnPermissionGranted) { val intent = VpnService.prepare(context); if (intent != null) vpnPermissionLauncher.launch(intent) else vpnPermissionGranted = true } }, enabled = !vpnPermissionGranted, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text(if (vpnPermissionGranted) "مجوز VPN صادر شد" else "دریافت مجوز VPN") }
-                        Text(if (vpnPermissionGranted) "مجوز VPN سیستم دریافت شده؛ تونل و موتور اتصال هنوز فعال نیست." else "این مرحله فقط مجوز رسمی VPN اندروید را می‌گیرد؛ هنوز اتصال واقعی برقرار نمی‌کند.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Button(onClick = {
+                            if (engineConnected) {
+                                context.startService(Intent(context, OmidVpnService::class.java).setAction(OmidVpnService.ACTION_DISCONNECT))
+                            } else if (!vpnPermissionGranted) {
+                                val permissionIntent = VpnService.prepare(context)
+                                if (permissionIntent != null) vpnPermissionLauncher.launch(permissionIntent) else vpnPermissionGranted = true
+                            } else {
+                                val node = selectedNode
+                                if (node == null) status = "ابتدا یک سرور را انتخاب کن"
+                                else try {
+                                    val json = SingBoxConfigBuilder.fromShareLink(node.config).toString()
+                                    val serviceIntent = Intent(context, OmidVpnService::class.java)
+                                        .setAction(OmidVpnService.ACTION_CONNECT)
+                                        .putExtra(OmidVpnService.EXTRA_CONFIG, json)
+                                        .putExtra(OmidVpnService.EXTRA_NODE, node.host)
+                                    ContextCompat.startForegroundService(context, serviceIntent)
+                                    engineMessage = "درخواست اتصال ارسال شد"
+                                } catch (e: Exception) {
+                                    status = "کانفیگ برای اتصال آماده نیست: ${e.message}"
+                                }
+                            }
+                        }, enabled = engineConnected || (selectedNode != null && (vpnPermissionGranted || !vpnPermissionGranted)), modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp))
+                            Text(if (engineConnected) "قطع VPN" else if (!vpnPermissionGranted) "اجازه و اتصال VPN" else "اتصال به سرور انتخاب‌شده")
+                        }
+                        Text(engineMessage, color = if (engineConnected) Mint else Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                        Text(if (vpnPermissionGranted) "مجوز VPN صادر شده؛ برای اتصال، سرور انتخاب‌شده و کانفیگ معتبر لازم است." else "برای اتصال واقعی، ابتدا مجوز VPN اندروید و سپس کانفیگ پشتیبانی‌شده نیاز است.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp))
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Download, null, tint = Mint); Text("دانلود: --", color = Color.White, fontSize = 12.sp) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Upload, null, tint = Mint); Text("آپلود: --", color = Color.White, fontSize = 12.sp) }
-                        Text("VPN Engine: not integrated", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text(if (engineConnected) "sing-box: running" else "sing-box: stopped", color = if (engineConnected) Mint else Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
                         }
                     }
                 }
@@ -327,7 +370,7 @@ fun OmidVpnApp() {
             Text("منابع عمومی: ${feedUrls.size}")
             Text("تعداد کانفیگ‌های دریافت‌شده: ${nodes.size}")
             Text("پینگ با اتصال TCP اندازه‌گیری می‌شود و معادل ICMP نیست.", color = Muted, fontSize = 12.sp)
-            Text("اتصال VPN و اندازه‌گیری ترافیک تا زمان اضافه شدن موتور تونل فعال نیست.", color = Muted, fontSize = 12.sp)
+            Text("موتور sing-box در حال ادغام آزمایشی است؛ وضعیت اتصال باید روی دستگاه تأیید شود.", color = Muted, fontSize = 12.sp)
         } },
         confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("متوجه شدم") } }
     )
