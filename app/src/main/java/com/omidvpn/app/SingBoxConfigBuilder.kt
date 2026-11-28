@@ -13,7 +13,9 @@ internal object SingBoxConfigBuilder {
         val outbound = when (scheme) {
             "vless" -> vless(clean)
             "vmess" -> vmess(clean)
-            else -> throw IllegalArgumentException("فعلاً فقط لینک‌های VLESS و VMess در این مرحله پشتیبانی می‌شوند")
+            "trojan" -> trojan(clean)
+            "ss", "shadowsocks" -> shadowsocks(clean)
+            else -> throw IllegalArgumentException("پروتکل share-link پشتیبانی نمی‌شود")
         }
         return JSONObject()
             .put("log", JSONObject().put("level", "warn"))
@@ -53,6 +55,57 @@ internal object SingBoxConfigBuilder {
         }
         transport(ob, q)
         return ob
+    }
+
+
+    private fun trojan(link: String): JSONObject {
+        val uri = URI(link)
+        val password = uri.userInfo?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+            ?: throw IllegalArgumentException("رمز Trojan موجود نیست")
+        val host = uri.host ?: throw IllegalArgumentException("آدرس سرور نامعتبر")
+        val q = query(uri.rawQuery)
+        val ob = JSONObject().put("type", "trojan").put("tag", "proxy")
+            .put("server", host).put("server_port", uri.port.takeIf { it in 1..65535 } ?: 443)
+            .put("password", password)
+        val tls = JSONObject().put("enabled", q["security"]?.equals("none", true) != true)
+        if (tls.optBoolean("enabled")) {
+            tls.put("server_name", q["sni"] ?: q["peer"] ?: host)
+            if (q["allowInsecure"] == "1" || q["allowInsecure"] == "true") tls.put("insecure", true)
+            q["alpn"]?.let { tls.put("alpn", JSONArray(it.split(",").map(String::trim))) }
+            q["fp"]?.let { tls.put("utls", JSONObject().put("enabled", true).put("fingerprint", it)) }
+        }
+        ob.put("tls", tls)
+        transport(ob, q)
+        return ob
+    }
+
+    private fun shadowsocks(link: String): JSONObject {
+        val raw = link.substringAfter("://").substringBefore("#")
+        val uri = runCatching { URI(link) }.getOrNull()
+        var host = uri?.host
+        var port = uri?.port ?: -1
+        var userInfo = uri?.userInfo
+        if (userInfo.isNullOrBlank()) {
+            val decoded = runCatching { String(Base64.getDecoder().decode(raw), Charsets.UTF_8) }.getOrNull()
+            if (decoded != null && decoded.contains("@")) {
+                val credential = decoded.substringBefore("@")
+                val endpoint = decoded.substringAfter("@")
+                userInfo = credential
+                val endpointUri = runCatching { URI("ss://$endpoint") }.getOrNull()
+                host = endpointUri?.host
+                port = endpointUri?.port ?: -1
+            }
+        }
+        val credentials = userInfo?.let { info ->
+            val decoded = runCatching { String(Base64.getDecoder().decode(info), Charsets.UTF_8) }.getOrNull()
+            decoded?.takeIf { it.contains(":") } ?: info
+        } ?: throw IllegalArgumentException("اطلاعات Shadowsocks موجود نیست")
+        val method = credentials.substringBefore(":")
+        val password = credentials.substringAfter(":", "")
+        if (method.isBlank() || password.isBlank()) throw IllegalArgumentException("روش رمزنگاری یا رمز Shadowsocks نامعتبر است")
+        if (host.isNullOrBlank() || port !in 1..65535) throw IllegalArgumentException("آدرس/پورت Shadowsocks نامعتبر است")
+        return JSONObject().put("type", "shadowsocks").put("tag", "proxy")
+            .put("server", host).put("server_port", port).put("method", method).put("password", password)
     }
 
     private fun vmess(link: String): JSONObject {
