@@ -1,7 +1,7 @@
 name: Build Omid VPN APK
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, release/omidvpn-final]
   workflow_dispatch:
 permissions:
   contents: read
