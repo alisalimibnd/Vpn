@@ -102,7 +102,7 @@ internal class LibboxRuntime(private val vpn: OmidVpnService) {
 
     private fun setOption(target: Any, property: String, value: Any) {
         val setter = target.javaClass.methods.firstOrNull {
-            it.name.equals("set" + property.replaceFirstChar(Char::uppercase), true) && it.parameterTypes.size == 1
+            it.name.equals("set" + property.replaceFirstChar { it.uppercase() }, true) && it.parameterTypes.size == 1
         } ?: error("libbox setup option setter not found: $property")
         setter.invoke(target, value)
     }
