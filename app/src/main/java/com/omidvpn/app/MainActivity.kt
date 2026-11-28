@@ -235,7 +235,7 @@ fun OmidVpnApp() {
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
                         items(visibleNodes, key = { it.id }) { node ->
-                            Card(colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) Color(0xFF17466F) else Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) Color(0xFF17466F) else Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { selectedNodeId = node.id }) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(node.protocol + if (selectedNodeId == node.id) "  ✓ انتخاب‌شده" else "", color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -252,10 +252,14 @@ fun OmidVpnApp() {
                     }
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceAround) {
+                    Column(Modifier.padding(12.dp)) {
+                        Button(onClick = { connectNotice = true }, enabled = selectedNode != null, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp)); Text("اتصال به سرور انتخاب‌شده") }
+                        Text("اتصال واقعی هنوز تکمیل نشده؛ اتصال جعلی نمایش داده نمی‌شود.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceAround) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Download, null, tint = Mint); Text("دانلود: --", color = Color.White, fontSize = 12.sp) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Upload, null, tint = Mint); Text("آپلود: --", color = Color.White, fontSize = 12.sp) }
-                        Text("پس از اتصال VPN", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                        Text("موتور اتصال هنوز فعال نشده", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                        }
                     }
                 }
             }
