@@ -61,7 +61,7 @@ internal object SingBoxConfigBuilder {
     private fun trojan(link: String): JSONObject {
         val uri = URI(link)
         val password = uri.userInfo?.let { java.net.URLDecoder.decode(it, "UTF-8") }
-            ?: throw IllegalArgumentException("رمز Trojan موجود نیست")
+            ?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("رمز Trojan موجود نیست")
         val host = uri.host ?: throw IllegalArgumentException("آدرس سرور نامعتبر")
         val q = query(uri.rawQuery)
         val ob = JSONObject().put("type", "trojan").put("tag", "proxy")
