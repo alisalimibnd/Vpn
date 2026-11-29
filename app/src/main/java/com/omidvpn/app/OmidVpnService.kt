@@ -18,7 +18,7 @@ class OmidVpnService : VpnService() {
         const val EXTRA_CONFIG = "config"
         const val EXTRA_NODE = "node"
         const val EXTRA_MESSAGE = "message"
-        const val EXTRA_CONNECTED = "connected"
+        const val EXTRA_CONNECTED = "connected"\n        const val EXTRA_ENGINE_ACTIVE = "engine_active"
         private const val CHANNEL = "omidvpn_tunnel"
         private const val NOTIFICATION_ID = 41
         private const val TAG = "OmidVpnService"
@@ -47,13 +47,13 @@ class OmidVpnService : VpnService() {
             val engine = LibboxRuntime(this)
             engine.start(config)
             runtime = engine
-            publishStatus(true, "موتور sing-box اجرا شد؛ تونل و عبور ترافیک هنوز تأیید نشده")
+            publishStatus(false, "موتور sing-box اجرا شد؛ اتصال تونل تأیید نشده", true)
             updateNotification("موتور اجراست؛ تونل تأیید نشده")
         }.onFailure { error ->
             Log.e(TAG, "libbox start failed", error)
             runtime?.stopEngine()
             runtime = null
-            publishStatus(false, "اتصال ناموفق: ${error.message ?: "خطای موتور"}")
+            publishStatus(false, "اتصال ناموفق: ${error.message ?: "خطای موتور"}", false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -62,14 +62,14 @@ class OmidVpnService : VpnService() {
     private fun disconnect() {
         runCatching { runtime?.stopEngine() }
         runtime = null
-        publishStatus(false, "VPN قطع شد")
+        publishStatus(false, "VPN متوقف شد", false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun publishStatus(connected: Boolean, message: String) {
+    private fun publishStatus(connected: Boolean, message: String, engineActive: Boolean = false) {
         sendBroadcast(Intent(ACTION_STATUS).setPackage(packageName)
-            .putExtra(EXTRA_CONNECTED, connected).putExtra(EXTRA_MESSAGE, message))
+            .putExtra(EXTRA_CONNECTED, connected).putExtra(EXTRA_ENGINE_ACTIVE, engineActive).putExtra(EXTRA_MESSAGE, message))
     }
 
     private fun notification(text: String): android.app.Notification {
