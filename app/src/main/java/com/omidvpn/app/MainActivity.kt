@@ -153,13 +153,15 @@ fun OmidVpnApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var vpnPermissionGranted by remember { mutableStateOf(VpnService.prepare(context) == null) }
-    var engineRunning by remember { mutableStateOf(false) }\n    var engineActive by remember { mutableStateOf(false) }
+    var engineRunning by remember { mutableStateOf(false) }
+    var engineActive by remember { mutableStateOf(false) }
     var engineMessage by remember { mutableStateOf("VPN engine disconnected") }
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: android.content.Context?, intent: Intent?) {
                 if (intent?.action == OmidVpnService.ACTION_STATUS) {
-                    engineRunning = intent.getBooleanExtra(OmidVpnService.EXTRA_CONNECTED, false)\n                    engineActive = intent.getBooleanExtra(OmidVpnService.EXTRA_ENGINE_ACTIVE, false)
+                    engineRunning = intent.getBooleanExtra(OmidVpnService.EXTRA_CONNECTED, false)
+                    engineActive = intent.getBooleanExtra(OmidVpnService.EXTRA_ENGINE_ACTIVE, false)
                     engineMessage = intent.getStringExtra(OmidVpnService.EXTRA_MESSAGE) ?: ""
                 }
             }
