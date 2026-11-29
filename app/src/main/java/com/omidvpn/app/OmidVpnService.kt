@@ -18,7 +18,8 @@ class OmidVpnService : VpnService() {
         const val EXTRA_CONFIG = "config"
         const val EXTRA_NODE = "node"
         const val EXTRA_MESSAGE = "message"
-        const val EXTRA_CONNECTED = "connected"\n        const val EXTRA_ENGINE_ACTIVE = "engine_active"
+        const val EXTRA_CONNECTED = "connected"
+        const val EXTRA_ENGINE_ACTIVE = "engine_active"
         private const val CHANNEL = "omidvpn_tunnel"
         private const val NOTIFICATION_ID = 41
         private const val TAG = "OmidVpnService"
