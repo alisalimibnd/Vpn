@@ -56,7 +56,8 @@ private data class VpnNode(
     val protocol: String,
     val host: String,
     val port: Int,
-    val ping: Long? = null
+    val ping: Long? = null,
+    val supported: Boolean = protocol in setOf("VLESS", "VMess", "Trojan", "Shadowsocks")
 )
 
 private val feedUrls = listOf(
@@ -263,10 +264,10 @@ fun OmidVpnApp() {
                 } else {
                     LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 18.dp)) {
                         items(visibleNodes, key = { it.id }) { node ->
-                            Card(colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) Color(0xFF17466F) else Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { selectedNodeId = node.id }) {
+                            Card(colors = CardDefaults.cardColors(containerColor = if (selectedNodeId == node.id) Color(0xFF17466F) else Panel), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable(enabled = node.supported) { selectedNodeId = node.id }) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(node.protocol + if (selectedNodeId == node.id) "  ✓ انتخاب‌شده" else "", color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(node.protocol + if (!node.supported) "  (فعلاً پشتیبانی اتصال ندارد)" else if (selectedNodeId == node.id) "  ✓ انتخاب‌شده" else "", color = if (node.supported) Mint else Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         Text(node.host, color = Color.White, fontSize = 13.sp)
                                         Text("Port ${node.port}", color = Muted, fontSize = 10.sp)
                                     }
@@ -289,7 +290,7 @@ fun OmidVpnApp() {
                                 if (permissionIntent != null) vpnPermissionLauncher.launch(permissionIntent) else vpnPermissionGranted = true
                             } else {
                                 val node = selectedNode
-                                if (node == null) status = "ابتدا یک سرور را انتخاب کن"
+                                if (node == null) status = "ابتدا یک سرور را انتخاب کن" else if (!node.supported) status = "این پروتکل هنوز موتور اتصال ندارد"
                                 else try {
                                     val json = SingBoxConfigBuilder.fromShareLink(node.config).toString()
                                     val serviceIntent = Intent(context, OmidVpnService::class.java)
@@ -302,7 +303,7 @@ fun OmidVpnApp() {
                                     status = "کانفیگ برای اتصال آماده نیست: ${e.message}"
                                 }
                             }
-                        }, enabled = engineActive || selectedNode != null, modifier = Modifier.fillMaxWidth()) {
+                        }, enabled = engineActive || (selectedNode != null && selectedNode.supported), modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.Power, null); Spacer(Modifier.width(8.dp))
                             Text(if (engineActive) "توقف موتور VPN" else if (!vpnPermissionGranted) "اجازه و اتصال VPN" else "شروع موتور روی سرور منتخب")
                         }
