@@ -47,8 +47,8 @@ class OmidVpnService : VpnService() {
             val engine = LibboxRuntime(this)
             engine.start(config)
             runtime = engine
-            publishStatus(true, "موتور sing-box راه‌اندازی شد؛ در حال بررسی تونل")
-            updateNotification("OmidVPN در حال اجرا")
+            publishStatus(true, "موتور sing-box اجرا شد؛ تونل و عبور ترافیک هنوز تأیید نشده")
+            updateNotification("موتور اجراست؛ تونل تأیید نشده")
         }.onFailure { error ->
             Log.e(TAG, "libbox start failed", error)
             runtime?.stopEngine()
