@@ -1,6 +1,6 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android { namespace = "com.omidvpn.app"; compileSdk = 35
- defaultConfig { applicationId = "com.omidvpn.app"; minSdk = 26; targetSdk = 35; versionCode = 10; versionName = "1.0.8-dev" }
+ defaultConfig { applicationId = "com.omidvpn.app"; minSdk = 26; targetSdk = 35; versionCode = 11; versionName = "1.0.9-dev" }
  buildFeatures { compose = true; buildConfig = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
